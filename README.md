@@ -1,20 +1,27 @@
 # tapri-dispatch
 
-Order dispatch and live tracking backend for Tomato Live. (Work in progress, see [PLAN.md](PLAN.md).)
+Order dispatch and live tracking backend for Tomato Live. Java 21, Spring Boot, Postgres, Redis.
+Work in progress, see [PLAN.md](PLAN.md).
 
 ## Run locally
 
 ```sh
-cp .env.example .env
-docker compose up -d      # postgres + redis
-npm install
-npm run dev               # http://localhost:3000/docs
-npm test
+docker compose up -d          # postgres + redis
+./mvnw spring-boot:run        # http://localhost:3000/docs
+./mvnw test                   # needs the compose services up
 ```
 
+Config is plain environment variables, see [.env.example](.env.example). Defaults work with the compose file.
+
+## Layout
+- `orders`: create (idempotent), get, status + state machine
+- `riders`: location pings (Redis GEO), offers, accept
+- `dispatch`: queue, worker, offer expiry, reconcile sweeper
+- `eval`: test hooks, only when `ENABLE_EVAL=true`
+- `common`: auth (HS256 JWT), error format, db helper
+
 ## Status
-- [x] Auth (JWT roles), validation, one error format
+- [x] Auth, validation, one error format
 - [x] Orders, idempotent create, state machine
-- [x] Eval hooks (`/api/eval/actors`)
-- [x] Rider locations (Redis GEO), dispatch worker, offers, accept, race tests
-- [ ] Tracking (SSE), payments webhook, support, simulator
+- [x] Rider locations, dispatch worker, offers, accept, race tests
+- [ ] Tracking (SSE) + ETA, payment webhook, support, simulator
