@@ -26,4 +26,5 @@ Config is plain environment variables, see [.env.example](.env.example). Default
 - [x] Rider locations, dispatch worker, offers, accept, race tests
 - [x] Payment webhook (HMAC signature, replay & amount checks)
 - [x] Tracking (SSE + Redis pub/sub) and live ETA
-- [ ] AI support, simulator
+- [x] AI support (`POST /api/support/ask`) with tool calls, fallback, and delay classification
+- [ ] Simulator, bonuses (rate limit, batching, surge), deploy
