@@ -5,6 +5,7 @@ import dev.tapri.dispatch.common.Auth;
 import dev.tapri.dispatch.common.Db;
 import dev.tapri.dispatch.dispatch.DispatchQueue;
 import dev.tapri.dispatch.orders.OrderDtos.CreateOrder;
+import dev.tapri.dispatch.tracking.TrackingService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
@@ -28,12 +29,14 @@ public class OrderService {
     private final TransactionTemplate tx;
     private final ObjectMapper om;
     private final DispatchQueue queue;
+    private final TrackingService tracking;
 
-    public OrderService(Db db, TransactionTemplate tx, ObjectMapper om, DispatchQueue queue) {
+    public OrderService(Db db, TransactionTemplate tx, ObjectMapper om, DispatchQueue queue, TrackingService tracking) {
         this.db = db;
         this.tx = tx;
         this.om = om;
         this.queue = queue;
+        this.tracking = tracking;
     }
 
     public static Map<String, Object> present(Map<String, Object> o) {
@@ -161,6 +164,7 @@ public class OrderService {
         });
         // dispatch never runs inside the request: we only drop a job on the queue
         if (to.equals("READY")) queue.enqueue(id);
+        tracking.publishStatus(id);
         return present(updated);
     }
 

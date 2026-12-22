@@ -3,6 +3,7 @@ package dev.tapri.dispatch.dispatch;
 import dev.tapri.dispatch.common.AppException;
 import dev.tapri.dispatch.common.Db;
 import dev.tapri.dispatch.riders.LocationStore;
+import dev.tapri.dispatch.tracking.TrackingService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
@@ -28,16 +29,19 @@ public class DispatchService {
     private final LocationStore locations;
     private final DispatchQueue queue;
     private final ObjectMapper om;
+    private final TrackingService tracking;
     private final int offerTtl;
 
     public DispatchService(Db db, TransactionTemplate tx, StringRedisTemplate redis, LocationStore locations,
-                           DispatchQueue queue, ObjectMapper om, @Value("${tapri.offer-ttl-seconds}") int offerTtl) {
+                           DispatchQueue queue, ObjectMapper om, TrackingService tracking,
+                           @Value("${tapri.offer-ttl-seconds}") int offerTtl) {
         this.db = db;
         this.tx = tx;
         this.redis = redis;
         this.locations = locations;
         this.queue = queue;
         this.om = om;
+        this.tracking = tracking;
         this.offerTtl = offerTtl;
     }
 
@@ -114,7 +118,7 @@ public class DispatchService {
     }
 
     public Map<String, Object> acceptOffer(UUID riderId, UUID offerId) {
-        return tx.execute(st -> {
+        Map<String, Object> assigned = tx.execute(st -> {
             Map<String, Object> peek = db.one("SELECT order_id FROM offers WHERE id=? AND rider_id=?", offerId, riderId);
             if (peek == null) throw new AppException(404, "OFFER_NOT_FOUND", "No such offer for this rider");
 
@@ -145,6 +149,8 @@ public class DispatchService {
                     om.writeValueAsString(Map.of("rider_id", riderId.toString(), "offer_id", offerId.toString())));
             return upd;
         });
+        tracking.publishStatus((UUID) assigned.get("id"));
+        return assigned;
     }
 
     public List<Map<String, Object>> liveOffers(UUID riderId) {

@@ -102,8 +102,9 @@ public final class Auth {
             Required r = hm.getMethodAnnotation(Required.class);
             if (r == null) return true;
             String h = req.getHeader("Authorization");
-            if (h == null || !h.startsWith("Bearer ")) throw new AppException(401, "UNAUTHENTICATED", "Missing bearer token");
-            User u = jwt.verify(h.substring(7));
+            String token = (h != null && h.startsWith("Bearer ")) ? h.substring(7) : req.getParameter("token");
+            if (token == null || token.isBlank()) throw new AppException(401, "UNAUTHENTICATED", "Missing bearer token");
+            User u = jwt.verify(token);
             if (r.value().length > 0 && !Set.of(r.value()).contains(u.role())) {
                 throw new AppException(403, "FORBIDDEN", "Requires role: " + String.join(" or ", r.value()));
             }

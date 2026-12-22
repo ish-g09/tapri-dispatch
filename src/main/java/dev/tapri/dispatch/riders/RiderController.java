@@ -4,6 +4,7 @@ import dev.tapri.dispatch.common.AppException;
 import dev.tapri.dispatch.common.Auth;
 import dev.tapri.dispatch.dispatch.DispatchService;
 import dev.tapri.dispatch.orders.OrderService;
+import dev.tapri.dispatch.tracking.TrackingService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -27,10 +28,12 @@ public class RiderController {
 
     private final LocationStore locations;
     private final DispatchService dispatch;
+    private final TrackingService tracking;
 
-    public RiderController(LocationStore locations, DispatchService dispatch) {
+    public RiderController(LocationStore locations, DispatchService dispatch, TrackingService tracking) {
         this.locations = locations;
         this.dispatch = dispatch;
+        this.tracking = tracking;
     }
 
     private static void onlySelf(Auth.User u, UUID id) {
@@ -45,6 +48,7 @@ public class RiderController {
     public Map<String, Object> ping(@RequestAttribute("user") Auth.User u, @PathVariable UUID id, @Valid @RequestBody Ping p) {
         onlySelf(u, id);
         long ts = locations.recordPing(id.toString(), p.lat(), p.lng(), p.speed(), p.heading());
+        tracking.publishRiderLocation(id, p.lat(), p.lng(), p.speed(), p.heading(), ts);
         return Map.of("ok", true, "ts", ts);
     }
 

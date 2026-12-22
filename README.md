@@ -25,4 +25,5 @@ Config is plain environment variables, see [.env.example](.env.example). Default
 - [x] Orders, idempotent create, state machine
 - [x] Rider locations, dispatch worker, offers, accept, race tests
 - [x] Payment webhook (HMAC signature, replay & amount checks)
-- [ ] Tracking (SSE) + ETA, AI support, simulator
+- [x] Tracking (SSE + Redis pub/sub) and live ETA
+- [ ] AI support, simulator
