@@ -8,7 +8,7 @@ import { enqueueDispatch } from "../dispatch/queue.js";
 
 const STATUSES = ["PLACED", "ACCEPTED", "READY", "PICKED_UP", "DELIVERED", "CANCELLED"];
 
-function present(o: any) {
+export function present(o: any) {
   return {
     id: o.id,
     status: o.status,

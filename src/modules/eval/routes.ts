@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { signToken, type Role } from "../../auth.js";
 import { config } from "../../config.js";
 import { tx } from "../../db/pool.js";
+import { recordPing } from "../riders/locationStore.js";
 
 // ~1km scatter so everyone is inside the dispatch radius of `near`
 function around(near: { lat: number; lng: number }, km = 1) {
@@ -42,6 +43,7 @@ export async function evalRoutes(app: FastifyInstance) {
       const b = req.body as any;
       const capacity = b.rider_capacity ?? 2;
 
+      const spots = new Map<string, { lat: number; lng: number }>();
       const out = await tx(async (c) => {
         const make = async (role: Role, i: number, withLoc: boolean) => {
           const p = around(b.near);
@@ -54,11 +56,12 @@ export async function evalRoutes(app: FastifyInstance) {
           return { id, token: signToken({ id, role }), loc: p };
         };
 
-        const riders = [];
+        const riders: { id: string; token: string; capacity: number }[] = [];
         for (let i = 0; i < (b.riders ?? 0); i++) {
           const r = await make("rider", i, true);
-          await c.query(`INSERT INTO riders (id, capacity, online) VALUES ($1,$2,true)`, [r.id, capacity]);
+          await c.query(`INSERT INTO riders (id, capacity) VALUES ($1,$2)`, [r.id, capacity]);
           riders.push({ id: r.id, token: r.token, capacity });
+          spots.set(r.id, r.loc);
         }
         const restaurants = [];
         for (let i = 0; i < (b.restaurants ?? 0); i++) {
@@ -73,7 +76,8 @@ export async function evalRoutes(app: FastifyInstance) {
         }
         return { riders, restaurants, customers };
       });
-      // TODO(locations): also push each rider's starting point into the Redis GEO index
+      // riders start out online at their seeded spot; real pings take over from here
+      await Promise.all(out.riders.map((r) => recordPing(r.id, spots.get(r.id)!)));
       return out;
     },
   );

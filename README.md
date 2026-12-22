@@ -16,4 +16,5 @@ npm test
 - [x] Auth (JWT roles), validation, one error format
 - [x] Orders, idempotent create, state machine
 - [x] Eval hooks (`/api/eval/actors`)
-- [ ] Rider locations, dispatch, tracking, payments, support
+- [x] Rider locations (Redis GEO), dispatch worker, offers, accept, race tests
+- [ ] Tracking (SSE), payments webhook, support, simulator

@@ -12,7 +12,6 @@ CREATE TABLE IF NOT EXISTS riders (
   id uuid PRIMARY KEY REFERENCES users(id),
   capacity int NOT NULL DEFAULT 2 CHECK (capacity > 0),
   load int NOT NULL DEFAULT 0,
-  online boolean NOT NULL DEFAULT false,
   cooldown_until timestamptz,
   CONSTRAINT load_within_capacity CHECK (load >= 0 AND load <= capacity)
 );
