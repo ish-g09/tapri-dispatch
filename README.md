@@ -27,4 +27,6 @@ Config is plain environment variables, see [.env.example](.env.example). Default
 - [x] Payment webhook (HMAC signature, replay & amount checks)
 - [x] Tracking (SSE + Redis pub/sub) and live ETA
 - [x] AI support (`POST /api/support/ask`) with tool calls, fallback, and delay classification
-- [ ] Simulator, bonuses (rate limit, batching, surge), deploy
+- [x] Bonuses: Redis Lua rate limiting, route batching, surge-aware dispatch
+- [x] Load simulator (`scripts/simulate.py`) & one-command verifier (`scripts/verify.sh`)
+- [ ] Live deployment & final README/DECISIONS polish
