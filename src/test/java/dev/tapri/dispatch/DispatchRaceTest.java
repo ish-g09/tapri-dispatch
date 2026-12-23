@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
  * dispatch explicitly. Every scenario gets its own patch of map so riders from other scenarios
  * are never "nearby".
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "tapri.workers=false")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"tapri.workers=false", "tapri.enable-eval=true"})
 class DispatchRaceTest {
     @LocalServerPort int port;
     @Autowired ObjectMapper om;

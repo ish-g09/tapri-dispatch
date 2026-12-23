@@ -19,7 +19,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {"tapri.workers=false", "tapri.gemini-api-key="})
+        properties = {"tapri.workers=false", "tapri.enable-eval=true", "tapri.gemini-api-key="})
 class SupportTest {
     @LocalServerPort int port;
     @Autowired ObjectMapper om;

@@ -31,6 +31,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public class TrackingService implements MessageListener {
     private static final Logger log = LoggerFactory.getLogger(TrackingService.class);
     static final String CHANNEL_PREFIX = "track:order:";
+    private static final java.time.Duration META_TTL = java.time.Duration.ofHours(6);
 
     private final Db db;
     private final LocationStore locations;
@@ -118,9 +119,41 @@ public class TrackingService implements MessageListener {
         return emitter;
     }
 
-    /** Called after order status change or rider assignment. Fan-out via Redis pub/sub. */
+    /** Called after order status change or rider assignment. Updates Redis tracking cache & fans out via pub/sub. */
     public void publishStatus(UUID orderId) {
         try {
+            Map<String, Object> row = db.one("""
+                    SELECT o.id, o.status, o.rider_id, o.drop_lat, o.drop_lng,
+                           u.lat AS rest_lat, u.lng AS rest_lng,
+                           COALESCE(r.avg_prep_seconds, 600) AS avg_prep_seconds
+                      FROM orders o
+                      JOIN users u ON u.id = o.restaurant_id
+                      LEFT JOIN restaurants r ON r.id = o.restaurant_id
+                     WHERE o.id = ?""", orderId);
+            if (row == null) return;
+
+            String status = (String) row.get("status");
+            UUID riderId = (UUID) row.get("rider_id");
+            String metaKey = "order:" + orderId + ":meta";
+            if (riderId != null) {
+                String riderOrdersKey = "rider:" + riderId + ":orders";
+                if ("READY".equals(status) || "PICKED_UP".equals(status)) {
+                    redis.opsForSet().add(riderOrdersKey, orderId.toString());
+                    redis.expire(riderOrdersKey, META_TTL);
+                    redis.opsForHash().putAll(metaKey, Map.of(
+                            "status", status,
+                            "rest_lat", String.valueOf(row.get("rest_lat")),
+                            "rest_lng", String.valueOf(row.get("rest_lng")),
+                            "drop_lat", String.valueOf(row.get("drop_lat")),
+                            "drop_lng", String.valueOf(row.get("drop_lng")),
+                            "avg_prep", String.valueOf(row.get("avg_prep_seconds"))));
+                    redis.expire(metaKey, META_TTL);
+                } else {
+                    redis.opsForSet().remove(riderOrdersKey, orderId.toString());
+                    redis.delete(metaKey);
+                }
+            }
+
             Map<String, Object> snap = buildSnapshot(orderId);
             if (snap == null) return;
             publish(orderId, "status", snap);
@@ -133,15 +166,30 @@ public class TrackingService implements MessageListener {
         }
     }
 
-    /** Called on rider GPS ping; notifies every active order assigned to this rider. */
+    /**
+     * Called on rider GPS ping. Zero Postgres queries on the hot path:
+     * active orders and route coordinates are read purely from Redis.
+     */
     public void publishRiderLocation(UUID riderId, double lat, double lng, Double speed, Double heading, long ts) {
         try {
-            List<Map<String, Object>> active = db.all(
-                    "SELECT id FROM orders WHERE rider_id=? AND status IN ('READY','PICKED_UP')", riderId);
-            for (Map<String, Object> row : active) {
-                UUID orderId = (UUID) row.get("id");
-                Map<String, Object> snap = buildSnapshot(orderId);
-                if (snap == null) continue;
+            Set<String> orderIds = redis.opsForSet().members("rider:" + riderId + ":orders");
+            if (orderIds == null || orderIds.isEmpty()) return;
+            LocationStore.Last loc = new LocationStore.Last(lat, lng, speed, heading, ts);
+
+            for (String oidStr : orderIds) {
+                Map<Object, Object> meta = redis.opsForHash().entries("order:" + oidStr + ":meta");
+                if (meta.isEmpty()) continue;
+                UUID orderId = UUID.fromString(oidStr);
+                int etaSec = EtaCalculator.estimateSeconds(
+                        (String) meta.get("status"),
+                        Double.parseDouble((String) meta.get("rest_lat")),
+                        Double.parseDouble((String) meta.get("rest_lng")),
+                        Double.parseDouble((String) meta.get("drop_lat")),
+                        Double.parseDouble((String) meta.get("drop_lng")),
+                        loc,
+                        Integer.parseInt((String) meta.get("avg_prep")));
+                double etaMin = Math.round(etaSec / 6.0) / 10.0;
+
                 Map<String, Object> locPayload = new LinkedHashMap<>();
                 locPayload.put("order_id", orderId);
                 locPayload.put("rider_id", riderId);
@@ -151,13 +199,13 @@ public class TrackingService implements MessageListener {
                 locPayload.put("stale", false);
                 if (speed != null) locPayload.put("speed", speed);
                 if (heading != null) locPayload.put("heading", heading);
-                locPayload.put("eta_seconds", snap.get("eta_seconds"));
-                locPayload.put("eta_minutes", snap.get("eta_minutes"));
+                locPayload.put("eta_seconds", etaSec);
+                locPayload.put("eta_minutes", etaMin);
                 publish(orderId, "rider_location", locPayload);
                 publish(orderId, "eta", Map.of(
                         "order_id", orderId,
-                        "eta_seconds", snap.get("eta_seconds"),
-                        "eta_minutes", snap.get("eta_minutes")));
+                        "eta_seconds", etaSec,
+                        "eta_minutes", etaMin));
             }
         } catch (Exception e) {
             log.warn("tracking publishRiderLocation failed for {}: {}", riderId, e.getMessage());

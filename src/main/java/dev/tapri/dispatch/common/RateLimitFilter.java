@@ -58,7 +58,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest req) {
         if (!enabled) return true;
         String path = req.getRequestURI();
-        return !path.startsWith("/api/") || path.startsWith("/api/eval/");
+        if (!path.startsWith("/api/") || path.startsWith("/api/eval/")) return true;
+        // Never throttle payment webhooks (HMAC-authenticated) or rider offer polling
+        if ("/api/payments/webhook".equals(path)) return true;
+        return "GET".equals(req.getMethod()) && path.endsWith("/offers");
     }
 
     @Override

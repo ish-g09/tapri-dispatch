@@ -85,11 +85,4 @@ public class EvalController {
         for (Spot s : riderSpots) locations.recordPing(s.id().toString(), s.lat(), s.lng(), null, null);
         return out;
     }
-
-    @PostMapping("/admin")
-    @Operation(summary = "Test hook: mint an admin token")
-    public Map<String, Object> admin() {
-        UUID id = (UUID) db.one("INSERT INTO users (role, name) VALUES ('admin','admin') RETURNING id").get("id");
-        return Map.of("id", id, "token", jwt.sign(id, "admin"));
-    }
 }

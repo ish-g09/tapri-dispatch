@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {
                 "tapri.workers=false",
+                "tapri.enable-eval=true",
                 "tapri.rate-limit.enabled=true",
                 "tapri.rate-limit.default-limit=5",
                 "tapri.rate-limit.window-seconds=60"

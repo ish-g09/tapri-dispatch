@@ -22,7 +22,7 @@ import java.util.concurrent.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "tapri.workers=false")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {"tapri.workers=false", "tapri.enable-eval=true"})
 class TrackingSseTest {
     @LocalServerPort int port;
     @Autowired ObjectMapper om;
