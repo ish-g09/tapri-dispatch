@@ -3,6 +3,7 @@ package dev.tapri.dispatch.dispatch;
 import dev.tapri.dispatch.common.AppException;
 import dev.tapri.dispatch.common.Db;
 import dev.tapri.dispatch.riders.LocationStore;
+import dev.tapri.dispatch.tracking.EtaCalculator;
 import dev.tapri.dispatch.tracking.TrackingService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -45,10 +46,11 @@ public class DispatchService {
         this.offerTtl = offerTtl;
     }
 
-    private static double radiusFor(double waitedSeconds) {
-        if (waitedSeconds < 45) return 3;
-        if (waitedSeconds < 120) return 5;
-        return 8; // nobody close for a while, widen the net
+    private static double radiusFor(double waitedSeconds, double surgeRatio) {
+        double base = waitedSeconds < 45 ? 3 : (waitedSeconds < 120 ? 5 : 8);
+        // Under surge (demand >= 1.5x nearby supply), widen radius immediately so orders don't starve
+        if (surgeRatio >= 1.5) base = Math.min(12, base + 2);
+        return base;
     }
 
     /**
@@ -68,7 +70,7 @@ public class DispatchService {
 
     private boolean doDispatch(UUID orderId) {
         Map<String, Object> o = db.one("""
-                SELECT o.id, o.status, o.rider_id, o.updated_at, u.lat, u.lng
+                SELECT o.id, o.status, o.rider_id, o.updated_at, o.drop_lat, o.drop_lng, u.lat, u.lng
                   FROM orders o JOIN users u ON u.id = o.restaurant_id
                  WHERE o.id = ? FOR UPDATE OF o""", orderId);
         if (o == null || !"READY".equals(o.get("status")) || o.get("rider_id") != null) return false;
@@ -76,8 +78,20 @@ public class DispatchService {
         // a live offer exists (even one that just expired but the sweeper hasn't flipped yet)
         if (db.one("SELECT 1 FROM offers WHERE order_id=? AND status='OFFERED'", orderId) != null) return false;
 
+        double restLat = (Double) o.get("lat");
+        double restLng = (Double) o.get("lng");
+        double dropLat = (Double) o.get("drop_lat");
+        double dropLng = (Double) o.get("drop_lng");
+
+        // Surge-aware radius: compare unassigned READY backlog against nearby rider supply
+        int backlog = ((Number) db.one(
+                "SELECT count(*) AS n FROM orders WHERE status='READY' AND rider_id IS NULL").get("n")).intValue();
+        List<LocationStore.Near> probe = locations.nearby(restLat, restLng, 3.0, 30);
+        double surgeRatio = Math.round(((double) backlog / Math.max(1, probe.size())) * 100.0) / 100.0;
+
         double waited = (System.currentTimeMillis() - ((java.sql.Timestamp) o.get("updated_at")).getTime()) / 1000.0;
-        List<LocationStore.Near> near = locations.nearby((Double) o.get("lat"), (Double) o.get("lng"), radiusFor(waited), 30);
+        double radius = radiusFor(waited, surgeRatio);
+        List<LocationStore.Near> near = radius <= 3.0 ? probe : locations.nearby(restLat, restLng, radius, 40);
         if (near.isEmpty()) return markNoRider(orderId);
 
         // skip riders cooling off after ignoring an offer, or already tried for this order recently
@@ -92,7 +106,13 @@ public class DispatchService {
             ok.add(r.get("id").toString());
         }
 
-        for (LocationStore.Near cand : near) {
+        // Route batching: prefer a nearby rider already carrying an order with pickup <= 500m and drop <= 1.5km
+        Set<String> batchCandidates = findBatchCandidates(near, ok, restLat, restLng, dropLat, dropLng);
+        List<LocationStore.Near> ordered = new java.util.ArrayList<>(near.size());
+        for (LocationStore.Near cand : near) if (batchCandidates.contains(cand.id())) ordered.add(cand);
+        for (LocationStore.Near cand : near) if (!batchCandidates.contains(cand.id())) ordered.add(cand);
+
+        for (LocationStore.Near cand : ordered) {
             if (!ok.contains(cand.id())) continue;
             UUID riderId = UUID.fromString(cand.id());
             // lock the rider first, then count in a *second* statement: a subquery inside the locking
@@ -103,13 +123,40 @@ public class DispatchService {
                     "SELECT count(*) AS n FROM offers WHERE rider_id=? AND status='OFFERED' AND expires_at > now()", riderId).get("n")).intValue();
             if ((Integer) r.get("load") + pending >= (Integer) r.get("capacity")) continue;
 
+            boolean batched = batchCandidates.contains(cand.id());
             db.run("INSERT INTO offers (order_id, rider_id, expires_at) VALUES (?,?, now() + make_interval(secs => ?))",
                     orderId, riderId, offerTtl);
             db.run("INSERT INTO order_events (order_id, type, meta) VALUES (?, 'offered', ?::jsonb)", orderId,
-                    om.writeValueAsString(Map.of("rider_id", cand.id(), "km", cand.km())));
+                    om.writeValueAsString(Map.of(
+                            "rider_id", cand.id(),
+                            "km", cand.km(),
+                            "batched", batched,
+                            "surge_ratio", surgeRatio,
+                            "radius_km", radius)));
             return true;
         }
         return markNoRider(orderId);
+    }
+
+    private Set<String> findBatchCandidates(
+            List<LocationStore.Near> near, Set<String> eligible,
+            double restLat, double restLng, double dropLat, double dropLng) {
+        String[] ids = near.stream().map(LocationStore.Near::id).filter(eligible::contains).toArray(String[]::new);
+        if (ids.length == 0) return Set.of();
+        Set<String> matches = new HashSet<>();
+        for (Map<String, Object> row : db.all("""
+                SELECT o.rider_id, o.drop_lat, o.drop_lng, u.lat AS rest_lat, u.lng AS rest_lng
+                  FROM orders o
+                  JOIN users u ON u.id = o.restaurant_id
+                 WHERE o.rider_id = ANY(?::uuid[])
+                   AND o.status IN ('READY','PICKED_UP')""", (Object) ids)) {
+            double pickupKm = EtaCalculator.haversineKm(restLat, restLng, (Double) row.get("rest_lat"), (Double) row.get("rest_lng"));
+            double dropKm = EtaCalculator.haversineKm(dropLat, dropLng, (Double) row.get("drop_lat"), (Double) row.get("drop_lng"));
+            if (pickupKm <= 0.5 && dropKm <= 1.5) {
+                matches.add(row.get("rider_id").toString());
+            }
+        }
+        return matches;
     }
 
     private boolean markNoRider(UUID orderId) {

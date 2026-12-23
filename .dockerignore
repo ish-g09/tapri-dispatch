@@ -1,0 +1,8 @@
+target/
+.git/
+.env
+*.log
+.DS_Store
+.idea/
+scripts/
+PLAN.md
