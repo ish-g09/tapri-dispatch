@@ -36,6 +36,8 @@ public class LocationStore {
 
     public record Last(double lat, double lng, Double speed, Double heading, long ts) {}
 
+    public record SeedPing(String riderId, double lat, double lng) {}
+
     private final StringRedisTemplate redis;
 
     public LocationStore(StringRedisTemplate redis) {
@@ -64,6 +66,30 @@ public class LocationStore {
             }
         });
         return now;
+    }
+
+    /** Seed many riders in a single pipelined round trip (used by /api/eval/actors). */
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public void recordPingsBatch(List<SeedPing> pings) {
+        if (pings.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        String nowStr = String.valueOf(now);
+        redis.executePipelined(new SessionCallback<Object>() {
+            @Override
+            public Object execute(RedisOperations ops) {
+                for (SeedPing p : pings) {
+                    String key = "rider:" + p.riderId() + ":last";
+                    ops.opsForGeo().add(GEO, new Point(p.lng(), p.lat()), p.riderId());
+                    ops.opsForZSet().add(SEEN, p.riderId(), now);
+                    ops.opsForHash().putAll(key, Map.of(
+                            "lat", String.valueOf(p.lat()),
+                            "lng", String.valueOf(p.lng()),
+                            "ts", nowStr));
+                    ops.expire(key, Duration.ofHours(1));
+                }
+                return null;
+            }
+        });
     }
 
     public List<Near> nearby(double lat, double lng, double radiusKm, int count) {
