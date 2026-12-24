@@ -2,7 +2,8 @@
 
 Order dispatch and live tracking backend for **Tomato Live**, built with **Java 21, Spring Boot 4.2, PostgreSQL, and Redis**.
 
-- **API Docs (OpenAPI / Swagger UI):** `/docs` (JSON spec at `/v3/api-docs`)
+- **Live Deployment:** https://tapri-dispatch.onrender.com
+- **API Docs (OpenAPI / Swagger UI):** https://tapri-dispatch.onrender.com/docs (JSON spec at `/v3/api-docs`)
 - **Health Check:** `GET /health` (checks Postgres + Redis)
 - **Design Notes:** [DECISIONS.md](DECISIONS.md)
 

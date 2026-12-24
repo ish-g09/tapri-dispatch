@@ -55,7 +55,10 @@ public class TrackingService implements MessageListener {
                   JOIN users u ON u.id = o.restaurant_id
                   LEFT JOIN restaurants r ON r.id = o.restaurant_id
                  WHERE o.id = ?""", orderId);
-        if (row == null) return null;
+        return row == null ? null : snapshotFromRow(orderId, row);
+    }
+
+    private Map<String, Object> snapshotFromRow(UUID orderId, Map<String, Object> row) {
 
         UUID riderId = (UUID) row.get("rider_id");
         LocationStore.Last loc = riderId == null ? null : locations.last(riderId.toString());
@@ -154,8 +157,7 @@ public class TrackingService implements MessageListener {
                 }
             }
 
-            Map<String, Object> snap = buildSnapshot(orderId);
-            if (snap == null) return;
+            Map<String, Object> snap = snapshotFromRow(orderId, row);
             publish(orderId, "status", snap);
             publish(orderId, "eta", Map.of(
                     "order_id", orderId,

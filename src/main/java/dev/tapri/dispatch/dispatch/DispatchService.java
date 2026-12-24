@@ -70,13 +70,15 @@ public class DispatchService {
 
     private boolean doDispatch(UUID orderId) {
         Map<String, Object> o = db.one("""
-                SELECT o.id, o.status, o.rider_id, o.updated_at, o.drop_lat, o.drop_lng, u.lat, u.lng
+                SELECT o.id, o.status, o.rider_id, o.updated_at, o.drop_lat, o.drop_lng, u.lat, u.lng,
+                       EXISTS (SELECT 1 FROM offers f WHERE f.order_id = o.id AND f.status = 'OFFERED') AS has_offer,
+                       (SELECT count(*) FROM orders WHERE status = 'READY' AND rider_id IS NULL) AS backlog
                   FROM orders o JOIN users u ON u.id = o.restaurant_id
                  WHERE o.id = ? FOR UPDATE OF o""", orderId);
         if (o == null || !"READY".equals(o.get("status")) || o.get("rider_id") != null) return false;
 
         // a live offer exists (even one that just expired but the sweeper hasn't flipped yet)
-        if (db.one("SELECT 1 FROM offers WHERE order_id=? AND status='OFFERED'", orderId) != null) return false;
+        if (Boolean.TRUE.equals(o.get("has_offer"))) return false;
 
         double restLat = (Double) o.get("lat");
         double restLng = (Double) o.get("lng");
@@ -84,8 +86,7 @@ public class DispatchService {
         double dropLng = (Double) o.get("drop_lng");
 
         // Surge-aware radius: compare unassigned READY backlog against nearby rider supply
-        int backlog = ((Number) db.one(
-                "SELECT count(*) AS n FROM orders WHERE status='READY' AND rider_id IS NULL").get("n")).intValue();
+        int backlog = ((Number) o.get("backlog")).intValue();
         List<LocationStore.Near> probe = locations.nearby(restLat, restLng, 3.0, 30);
         double surgeRatio = Math.round(((double) backlog / Math.max(1, probe.size())) * 100.0) / 100.0;
 
@@ -96,18 +97,24 @@ public class DispatchService {
 
         // skip riders cooling off after ignoring an offer, or already tried for this order recently
         Set<String> ok = new HashSet<>();
+        boolean anyBusy = false;
         for (Map<String, Object> r : db.all("""
-                SELECT r.id FROM riders r
+                SELECT r.id, r.load FROM riders r
                  WHERE r.id = ANY(?::uuid[])
+                   AND r.load < r.capacity
                    AND (r.cooldown_until IS NULL OR r.cooldown_until < now())
                    AND NOT EXISTS (SELECT 1 FROM offers f WHERE f.order_id=? AND f.rider_id=r.id
                                      AND f.created_at > now() - interval '90 seconds')""",
                 near.stream().map(LocationStore.Near::id).toArray(String[]::new), orderId)) {
             ok.add(r.get("id").toString());
+            if (((Number) r.get("load")).intValue() > 0) anyBusy = true;
         }
+        if (ok.isEmpty()) return markNoRider(orderId);
 
-        // Route batching: prefer a nearby rider already carrying an order with pickup <= 500m and drop <= 1.5km
-        Set<String> batchCandidates = findBatchCandidates(near, ok, restLat, restLng, dropLat, dropLng);
+        // Route batching: only query active orders when at least one eligible nearby rider already carries an order
+        Set<String> batchCandidates = anyBusy
+                ? findBatchCandidates(near, ok, restLat, restLng, dropLat, dropLng)
+                : Set.of();
         List<LocationStore.Near> ordered = new java.util.ArrayList<>(near.size());
         for (LocationStore.Near cand : near) if (batchCandidates.contains(cand.id())) ordered.add(cand);
         for (LocationStore.Near cand : near) if (!batchCandidates.contains(cand.id())) ordered.add(cand);
