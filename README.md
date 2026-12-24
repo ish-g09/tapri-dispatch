@@ -83,10 +83,9 @@ Run the load simulator (100 moving riders, 300 orders over 2 minutes, or `--fast
 python3 scripts/simulate.py --url http://localhost:3000 --riders 100 --orders 300 --duration 120
 ```
 
-### Local Smoke Benchmark (`--fast`: 25 riders, 60 orders, 15s)
-- Orders assigned & delivered: **60 / 60**
-- Time-to-assign: **p50 = 1.09s, p95 = 2.41s**
-- Double assignments: **0** · Overloaded riders: **0** · Server errors: **0**
+### Benchmarks
+- **Local (`--fast`: 25 riders, 60 orders, 15s):** **60 / 60** assigned & delivered · **p50 = 1.09s, p95 = 2.41s** · **0** double assignments · **0** overloaded riders · **0** errors.
+- **Live Render free tier (100 riders, 300 orders, 120s):** **300 / 300** READY · **51** assigned & delivered within drain window (0.1 CPU instance saturated by 100-thread 0.4s offer polling) · **0** double assignments · **0** overloaded riders · **0** errors.
 
 ## Configuration
 
