@@ -28,7 +28,7 @@ public class DispatchQueue {
     }
 
     public UUID poll() {
-        String id = redis.opsForList().rightPop(KEY, Duration.ofSeconds(1));
+        String id = redis.opsForList().rightPop(KEY, Duration.ofSeconds(15));
         return id == null ? null : UUID.fromString(id);
     }
 }

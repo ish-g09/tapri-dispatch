@@ -20,7 +20,7 @@ import java.util.UUID;
 @ConditionalOnProperty(name = "tapri.workers", havingValue = "true", matchIfMissing = true)
 public class Background {
     private static final Logger log = LoggerFactory.getLogger(Background.class);
-    private static final int WORKERS = 4;
+    private static final int WORKERS = 2;
 
     private final DispatchQueue queue;
     private final DispatchService dispatch;
@@ -63,7 +63,7 @@ public class Background {
         }
     }
 
-    @Scheduled(fixedDelay = 1000)
+    @Scheduled(fixedDelay = 2000)
     void expire() {
         try {
             dispatch.expireOffers();
@@ -72,7 +72,7 @@ public class Background {
         }
     }
 
-    @Scheduled(fixedDelay = 5000)
+    @Scheduled(fixedDelay = 15000)
     void housekeeping() {
         try {
             dispatch.reconcileReadyOrders();
