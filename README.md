@@ -87,9 +87,28 @@ python3 scripts/simulate.py --url http://localhost:3000 --riders 100 --orders 30
 - **Local (`--fast`: 25 riders, 60 orders, 15s):** **60 / 60** assigned & delivered · **p50 = 1.09s, p95 = 2.41s** · **0** double assignments · **0** overloaded riders · **0** errors.
 - **Live Render free tier (100 riders, 300 orders, 120s):** **300 / 300** READY · **51** assigned & delivered within drain window (0.1 CPU instance saturated by 100-thread 0.4s offer polling) · **0** double assignments · **0** overloaded riders · **0** errors.
 
-## Configuration
+## Configuration & Test Actors
 
 See [.env.example](.env.example). On platforms like Render, Railway, or Fly, `DATABASE_URL` (`postgres://...`) is automatically converted to JDBC properties at startup. Set `ENABLE_EVAL=true`, `WEBHOOK_SECRET=whsec_aiopen_r2_test`, and a strong `JWT_SECRET` in deployment.
+
+To mint test users and JWT tokens (`customer`, `restaurant`, `rider`):
+
+```sh
+curl -X POST https://tapri-dispatch.onrender.com/api/eval/actors \
+  -H "Content-Type: application/json" \
+  -d '{"riders":2,"restaurants":1,"customers":1,"near":{"lat":12.97,"lng":77.59},"rider_capacity":2}'
+```
+
+## Feature Status
+- [x] M1: JWT role auth (`customer`, `restaurant`, `rider`, `admin`), validation, unified error format, `/docs`
+- [x] M2: Order state machine + cancellation rules + `Idempotency-Key`
+- [x] M3: 5s rider GPS pings in Redis GEO + 60s Lua offline sweep
+- [x] M4: Async dispatch worker, 30s offer expiry, zero double assignment, capacity enforcement
+- [x] M5: Live SSE tracking (`/api/orders/:id/track`) over Redis pub/sub + dynamic ETA
+- [x] M6: HMAC-SHA256 payment webhook with timestamp & replay protection
+- [x] M7: Grounded AI support (`POST /api/support/ask`) + ops delay classification
+- [x] G1 & G2: Concurrency integration tests (20/20) + 100-rider/300-order simulator
+- [x] Bonus: Redis Lua rate limiting, route batching, surge-aware radius expansion
 
 ## How AI Was Used
 

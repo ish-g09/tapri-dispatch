@@ -29,6 +29,27 @@
 - `eval`: `POST /api/eval/actors` batched actor seeding (`unnest` + Redis pipeline), gated by `ENABLE_EVAL=true`.
 - `common`: HS256 JWT role interceptor, unified `{error:{code,message,details}}` exception handler, Redis Lua rate limiter (`429` + `Retry-After`), `X-Correlation-Id` filter, `/health`, and `/` -> `/docs` redirect.
 
+## Data Model
+
+### PostgreSQL (`src/main/resources/schema.sql`)
+- `users(id, role, name, lat, lng, created_at)`: customers, restaurants, riders, admins.
+- `riders(id, capacity, load, cooldown_until)`: `CHECK (load >= 0 AND load <= capacity)`.
+- `restaurants(id, avg_prep_seconds)`: rolling `ACCEPTED -> READY` kitchen prep time.
+- `orders(id, customer_id, restaurant_id, rider_id, status, payment_status, items, total, drop_lat, drop_lng, delay_reason, created_at, updated_at)`.
+- `order_events(id, order_id, type, from_status, to_status, meta, at)`: audit trail of transitions and dispatch offers.
+- `offers(id, order_id, rider_id, status, expires_at, created_at)`: partial unique index `one_live_offer_per_order` on `(order_id) WHERE status = 'OFFERED'`.
+- `idempotency_keys(user_id, key, request_hash, response_status, response_body)`: composite PK for safe order retries.
+- `payment_events(id, order_id, amount, received_at)`: webhook event ID PK for replay protection.
+
+### Redis
+- `riders:geo` (GEO): live online rider coordinates.
+- `riders:seen` (ZSET): last-ping timestamps for atomic 60s offline sweep.
+- `rider:<id>:last` (HASH): latest `lat`, `lng`, `speed`, `heading`, `ts` (1h TTL).
+- `rider:<id>:orders` (SET) & `order:<id>:meta` (HASH): cached active route state for zero-DB ping fan-out.
+- `q:dispatch` (LIST) & `d:<orderId>` (STRING, 2s TTL): async dispatch queue with burst deduplication.
+- `track:order:<id>` (Pub/Sub): live SSE fan-out channel.
+- `rl:<bucket>:<subject>` (STRING): Lua fixed-window rate-limit counters.
+
 ## Concurrency & Correctness Guarantees
 
 1. **No double assignment:** Redis per-order dispatch lock + Postgres partial unique index (`one_live_offer_per_order` on `offers(order_id) WHERE status='OFFERED'`) + `FOR UPDATE` locks in `order -> offer -> rider` order.
