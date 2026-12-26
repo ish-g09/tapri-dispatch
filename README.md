@@ -93,4 +93,6 @@ See [.env.example](.env.example). On platforms like Render / Railway / Fly, `DAT
 
 ## How AI Was Used
 
-I used AI coding assistants during development for boilerplate generation, Spring Boot 4 / Jackson 3 wiring, and drafting integration tests, while making the architecture, concurrency locking, schema constraints, and tradeoff decisions myself (documented in [DECISIONS.md](DECISIONS.md)). Every bug caught by concurrency and smoke tests (such as the pre-lock snapshot race in pending-offer counting and moving location fan-out off Postgres) was reviewed and verified through tests and the load simulator.
+I used AI coding assistants as a pair programmer to speed up boilerplate, Spring Boot 4.2 / Jackson 3 wiring, and test scaffolding, while owning the architecture, locking rules, and tradeoff decisions myself (see [DECISIONS.md](DECISIONS.md)):
+- **Stack choice:** Started with a quick Node/TS prototype, then rewrote in **Java 21 + Spring Boot** (my primary stack) using explicit `JdbcTemplate` locks instead of JPA so every `FOR UPDATE` and capacity predicate stays visible.
+- **Bugs & production fixes verified myself:** Fixed a pre-lock snapshot race in pending-offer counting caught by the concurrency suite, moved location fan-out completely off Postgres onto Redis, batched `/api/eval/actors` via `unnest` after hitting a remote DB timeout on Render, and tuned background polling after spotting high idle outbound bandwidth in Render metrics.
