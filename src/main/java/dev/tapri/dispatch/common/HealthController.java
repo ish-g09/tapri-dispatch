@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -19,6 +20,11 @@ public class HealthController {
     public HealthController(JdbcTemplate jdbc, StringRedisTemplate redis) {
         this.jdbc = jdbc;
         this.redis = redis;
+    }
+
+    @GetMapping("/")
+    public ResponseEntity<Void> root() {
+        return ResponseEntity.status(302).location(URI.create("/docs")).build();
     }
 
     @GetMapping("/health")
